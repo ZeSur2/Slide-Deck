@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/slot_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- The overlay card sits exactly on top of this view. Its contentDescription
+         ("SD_SLOT:<appWidgetId>") is how the accessibility service finds the slot. -->
+    <TextView
+        android:id="@+id/slot_label"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:importantForAccessibility="yes"
+        android:maxLines="1"
+        android:text="SLOT"
+        android:textColor="#66FFFFFF"
+        android:textSize="10sp" />
+</FrameLayout>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sd_bg">#FF0B0C0E</color>
+    <color name="sd_launcher_bg">#FF121417</color>
+
+    <style name="Theme.SlideDeck" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sd_bg</item>
+        <item name="android:statusBarColor">@color/sd_bg</item>
+        <item name="android:navigationBarColor">@color/sd_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
