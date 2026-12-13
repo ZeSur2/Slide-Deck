@@ -2,7 +2,5 @@
 <resources>
     <string name="app_name">SlideDeck</string>
     <string name="widget_label">SlideDeck · Folder Slot</string>
-    <string name="widget_desc">Anchor for a SlideDeck folder or app slider</string>
-    <string name="notif_channel">Folder layer</string>
-    <string name="notif_text">Folders active on the Smart Launcher home screen</string>
+    <string name="widget_desc">A folder or app that slides open into up to 20 apps</string>
 </resources>

@@ -14,14 +14,29 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
-/** FOLDER: a folder icon that slides open. APP: a primary app icon (tap = launch) that slides open. */
+/**
+ * Geometry contract shared by the widget layout (res/layout/widget_slot.xml), the widget provider
+ * and the drawer. All values are dp.
+ */
+object Dims {
+    const val ICON = 50f      // main icon (spec: normal launcher size, 48–52dp)
+    const val SUB_ICON = 48f  // sub-app icons
+    const val TILE = 56f      // icon area of the widget
+    const val HANDLE = 20f    // pull handle (App + sub-apps mode)
+    const val CELL = 56f      // one sub-app cell, width
+    const val ROW = 60f       // height of rows after the first
+    const val COLS = 6        // sub-apps per row
+}
+
+/** 20 apps per slot in total, the main app (App mode) included. */
+const val MAX_TOTAL = 20
+
+fun maxSubApps(mode: SlotMode): Int = if (mode == SlotMode.APP) MAX_TOTAL - 1 else MAX_TOTAL
+
+/** FOLDER: a folder icon that opens into apps. APP: a primary app (tap = launch) with a handle that opens sub-apps. */
 @Serializable
 enum class SlotMode { FOLDER, APP }
 
-/**
- * One slot definition. [apps] = sub-apps revealed on slide (flattened ComponentNames, max 4).
- * [primary] is the main app in [SlotMode.APP].
- */
 @Serializable
 data class Folder(
     val id: String = UUID.randomUUID().toString(),
@@ -29,38 +44,31 @@ data class Folder(
     val mode: SlotMode = SlotMode.FOLDER,
     val primary: String? = null,
     val accent: Long = 0xFF8FA3B8,
-    val glyph: String = "■",
     val apps: List<String> = emptyList(),
     val showLabel: Boolean = true,
 ) {
     val isApp: Boolean get() = mode == SlotMode.APP && primary != null
 }
 
-/** Whole persisted state: slot definitions + which widget instance shows which one. */
 @Serializable
 data class DeckConfig(
     val folders: List<Folder> = emptyList(),
     val bindings: Map<Int, String> = emptyMap(),
-    /** Tap-calibrated widget bounds [l,t,r,b] (fallback engine only; Shizuku finds them live). */
-    val slotBounds: Map<Int, List<Int>> = emptyMap(),
 ) {
     fun folderFor(widgetId: Int): Folder? =
         bindings[widgetId]?.let { fid -> folders.firstOrNull { it.id == fid } }
 }
 
-const val MAX_APPS = 4
-
 val ACCENTS: List<Long> = listOf(
     0xFF8FA3B8, // steel
-    0xFF7FD48A, // phosphor green
+    0xFF8BD6A0, // mint
     0xFFE0A458, // amber
-    0xFFD9706B, // rust
+    0xFFE8837A, // coral
     0xFFA48FD9, // violet
-    0xFF6BC5D9, // cyan
+    0xFF6BC5D9, // sky
+    0xFFE59BC2, // rose
     0xFFD6DCE2, // bone
 )
-
-val GLYPHS: List<String> = listOf("■", "▶", "◆", "●", "★", "♪", "✦", "▲", "≡", "#", "@", "λ")
 
 private val Context.deckDataStore: DataStore<Preferences> by preferencesDataStore(name = "slidedeck")
 
@@ -68,20 +76,25 @@ object DeckStore {
     private val KEY = stringPreferencesKey("config_json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    private fun decode(raw: String?): DeckConfig =
+    fun encode(folder: Folder): String = json.encodeToString(Folder.serializer(), folder)
+
+    fun decode(raw: String?): Folder? =
+        raw?.let { runCatching { json.decodeFromString(Folder.serializer(), it) }.getOrNull() }
+
+    private fun decodeConfig(raw: String?): DeckConfig =
         raw?.let { runCatching { json.decodeFromString(DeckConfig.serializer(), it) }.getOrNull() }
             ?: DeckConfig()
 
     fun flow(context: Context): Flow<DeckConfig> =
         context.applicationContext.deckDataStore.data
-            .map { decode(it[KEY]) }
+            .map { decodeConfig(it[KEY]) }
             .distinctUntilChanged()
 
     suspend fun get(context: Context): DeckConfig = flow(context).first()
 
     suspend fun update(context: Context, transform: (DeckConfig) -> DeckConfig) {
         context.applicationContext.deckDataStore.edit { prefs ->
-            val next = transform(decode(prefs[KEY]))
+            val next = transform(decodeConfig(prefs[KEY]))
             prefs[KEY] = json.encodeToString(DeckConfig.serializer(), next)
         }
     }
@@ -106,20 +119,6 @@ object DeckStore {
     }
 
     suspend fun unbind(context: Context, widgetIds: IntArray) = update(context) { cfg ->
-        val ids = widgetIds.toSet()
-        cfg.copy(bindings = cfg.bindings - ids, slotBounds = cfg.slotBounds - ids)
-    }
-
-    suspend fun saveBounds(context: Context, widgetId: Int, l: Int, t: Int, r: Int, b: Int) =
-        update(context) { cfg -> cfg.copy(slotBounds = cfg.slotBounds + (widgetId to listOf(l, t, r, b))) }
-
-    suspend fun seedDefaults(context: Context) = update(context) { cfg ->
-        if (cfg.folders.isNotEmpty()) cfg else cfg.copy(
-            folders = listOf(
-                Folder(name = "MOVIES", glyph = "▶", accent = ACCENTS[2]),
-                Folder(name = "ANIME", glyph = "✦", accent = ACCENTS[4]),
-                Folder(name = "MANGA", glyph = "≡", accent = ACCENTS[1]),
-            )
-        )
+        cfg.copy(bindings = cfg.bindings - widgetIds.toSet())
     }
 }

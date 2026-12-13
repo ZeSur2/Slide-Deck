@@ -1,13 +1,23 @@
-name: Build SlideDeck APK
+name: Build and release
+
+# Push to main  ->  signed APK is built and published as a GitHub release (tag v<VERSION_NAME>).
+# To ship an update: bump VERSION_NAME in version.properties (1.0 -> 1.1 -> 1.2 ...),
+# add a "## 1.1" section to CHANGELOG.md, commit, push. Nothing else to do.
 
 on:
   push:
     branches: [main, master]
-  pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -19,17 +29,52 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle (caching)
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK (arm64-v8a)
+      - name: Read version
+        id: ver
+        run: |
+          VER=$(grep '^VERSION_NAME=' version.properties | cut -d= -f2 | tr -d '\r[:space:]')
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building SlideDeck $VER"
+
+      - name: Build signed release APK (arm64-v8a)
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace
 
-      - name: Upload APK
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk "SlideDeck-${{ steps.ver.outputs.name }}.apk"
+
+      - name: Extract patch notes from CHANGELOG.md
+        run: |
+          VER="${{ steps.ver.outputs.name }}"
+          awk -v v="$VER" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "SlideDeck $VER" > notes.md; fi
+          cat notes.md
+
+      - name: Keep a copy as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SlideDeck-debug-arm64-v8a
-          path: app/build/outputs/apk/debug/*.apk
+          name: SlideDeck-${{ steps.ver.outputs.name }}
+          path: SlideDeck-${{ steps.ver.outputs.name }}.apk
           if-no-files-found: error
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.ver.outputs.name }}"
+          TAG="v$VER"
+          APK="SlideDeck-$VER.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists: refreshing its APK and notes."
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "$APK" \
+              --title "SlideDeck $VER" \
+              --notes-file notes.md \
+              --target "$GITHUB_SHA"
+          fi

@@ -1,15 +1,17 @@
 package com.ali.slidedeck.widget
 
-import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,94 +20,163 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
+import com.ali.slidedeck.data.AppCatalog
+import com.ali.slidedeck.data.AppEntry
 import com.ali.slidedeck.data.DeckConfig
 import com.ali.slidedeck.data.DeckStore
-import com.ali.slidedeck.ui.MainActivity
-import com.ali.slidedeck.ui.T
-import com.ali.slidedeck.ui.TButton
-import com.ali.slidedeck.ui.TText
+import com.ali.slidedeck.data.Folder
+import com.ali.slidedeck.ui.C
+import com.ali.slidedeck.ui.CardBox
+import com.ali.slidedeck.ui.FilledButton
+import com.ali.slidedeck.ui.Header
+import com.ali.slidedeck.ui.Pill
+import com.ali.slidedeck.ui.SectionLabel
+import com.ali.slidedeck.ui.SlotEditor
+import com.ali.slidedeck.ui.SlotRow
+import com.ali.slidedeck.ui.Txt
 import kotlinx.coroutines.launch
 
-/** Shown when a Folder Slot is placed (or tapped while the overlay is off): pick its folder. */
+/**
+ * The launcher's own "Configure" entry (long-press the widget) opens this. It is also what opens the
+ * first time you drop the widget. Pick a slot, switch to another, or edit it in place.
+ */
 class SlotConfigActivity : ComponentActivity() {
 
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         widgetId = intent?.getIntExtra(
             AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        setResult(Activity.RESULT_CANCELED, resultIntent())
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
-
-        setContent {
-            val cfg by DeckStore.flow(this).collectAsState(initial = DeckConfig())
-            val scope = rememberCoroutineScope()
-            Column(
-                Modifier.fillMaxSize().background(T.Bg).safeDrawingPadding().padding(16.dp)
-            ) {
-                TText("> slidedeck --bind-slot $widgetId", color = T.Ok, size = 14.sp, bold = true)
-                Spacer(Modifier.height(4.dp))
-                TText("Pick the folder this slot shows.", color = T.Dim, size = 12.sp)
-                Spacer(Modifier.height(14.dp))
-
-                if (cfg.folders.isEmpty()) {
-                    TText("no folders yet.", color = T.Warn)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TButton("SEED MOVIES/ANIME/MANGA", color = T.Ok) {
-                            scope.launch { DeckStore.seedDefaults(this@SlotConfigActivity) }
-                        }
-                        TButton("OPEN CONFIG") {
-                            startActivity(Intent(this@SlotConfigActivity, MainActivity::class.java))
-                        }
-                    }
-                }
-
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(cfg.folders, key = { it.id }) { f ->
-                        val bound = cfg.bindings[widgetId] == f.id
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, if (bound) Color(f.accent) else T.Line, T.Shape)
-                                .background(T.Glass, T.Shape)
-                                .clickable { choose(f.id) }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TText(f.glyph, color = Color(f.accent), size = 16.sp)
-                            Spacer(Modifier.width(10.dp))
-                            TText(f.name, bold = true, modifier = Modifier.weight(1f))
-                            TText("${f.apps.size}/4 apps", color = T.Dim, size = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun choose(folderId: String) {
-        lifecycleScope.launch {
-            DeckStore.bind(this@SlotConfigActivity, widgetId, folderId)
-            SlotWidgetProvider.refreshAll(this@SlotConfigActivity)
-            setResult(Activity.RESULT_OK, resultIntent())
+        // Cancelled until a slot is bound: dropping the widget and backing out removes it.
+        setResult(RESULT_CANCELED, resultIntent())
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             finish()
+            return
+        }
+        setContent {
+            ConfigApp(
+                widgetId = widgetId,
+                onBound = { setResult(RESULT_OK, resultIntent()) },
+                onClose = { finish() },
+            )
         }
     }
 
     private fun resultIntent() = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+}
+
+@Composable
+private fun ConfigApp(widgetId: Int, onBound: () -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cfgOrNull by DeckStore.flow(ctx).collectAsState<DeckConfig, DeckConfig?>(null)
+    val apps by produceState(emptyList<AppEntry>()) { value = AppCatalog.launchable(ctx) }
+    var editing by remember { mutableStateOf<Folder?>(null) }
+    var isNew by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = editing != null) { editing = null }
+
+    val cfg = cfgOrNull
+    if (cfg == null) {
+        Box(Modifier.fillMaxSize().background(C.Bg))
+        return
+    }
+    val bound = cfg.folderFor(widgetId)
+
+    Box(Modifier.fillMaxSize().background(C.Bg).safeDrawingPadding()) {
+        val e = editing
+        if (e != null) {
+            val wasNew = isNew
+            SlotEditor(
+                initial = e,
+                isNew = wasNew,
+                apps = apps,
+                onSave = { f ->
+                    editing = null
+                    scope.launch {
+                        DeckStore.upsertFolder(ctx, f)
+                        DeckStore.bind(ctx, widgetId, f.id)
+                        SlotWidgetProvider.refreshAll(ctx)
+                        onBound()
+                        if (wasNew) onClose()
+                    }
+                },
+                onDelete = if (wasNew) null else ({
+                    editing = null
+                    scope.launch {
+                        DeckStore.deleteFolder(ctx, e.id)
+                        SlotWidgetProvider.refreshAll(ctx)
+                    }
+                }),
+                onBack = { editing = null },
+            )
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                Header("Widget", "Choose what this widget shows", onBack = onClose)
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (bound != null) {
+                        item {
+                            SectionLabel("Showing now")
+                            Spacer(Modifier.height(6.dp))
+                            CardBox {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Txt(bound.name, size = 20.sp, weight = FontWeight.Medium, maxLines = 1)
+                                        Txt("${bound.apps.size + if (bound.isApp) 1 else 0} apps", size = 13.sp, color = C.Sub)
+                                    }
+                                    Pill("Edit") { isNew = false; editing = bound }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        SectionLabel(if (bound != null) "Switch to" else "Pick a slot")
+                    }
+                    val others = cfg.folders.filter { it.id != bound?.id }
+                    if (others.isEmpty() && bound == null) {
+                        item { Txt("No slots yet. Make your first one below.", color = C.Sub, size = 14.sp, modifier = Modifier.padding(start = 6.dp)) }
+                    }
+                    items(others, key = { it.id }) { f ->
+                        SlotRow(f, used = cfg.bindings.values.count { it == f.id }) {
+                            scope.launch {
+                                DeckStore.bind(ctx, widgetId, f.id)
+                                SlotWidgetProvider.refreshAll(ctx)
+                                onBound()
+                                onClose()
+                            }
+                        }
+                    }
+                    item {
+                        Spacer(Modifier.height(4.dp))
+                        Row { Pill("+ New slot") { isNew = true; editing = Folder(name = "") } }
+                    }
+                }
+                if (bound != null) {
+                    FilledButton("Done", Modifier.fillMaxWidth().padding(vertical = 14.dp)) { onClose() }
+                }
+            }
+        }
+    }
 }

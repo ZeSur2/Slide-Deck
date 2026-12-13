@@ -3,6 +3,7 @@ package com.ali.slidedeck.data
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -15,9 +16,11 @@ data class AppEntry(val label: String, val component: String) {
     val packageName: String get() = component.substringBefore('/')
 }
 
-/** Launchable apps + a small icon cache shared by the configurator and the overlay. */
+/** Launchable apps + icon caches shared by the editor, the widget and the drawer. */
 object AppCatalog {
-    private val iconCache = LruCache<String, ImageBitmap>(96)
+    private val iconCache = LruCache<String, ImageBitmap>(128)
+    private val bitmapCache = LruCache<String, Bitmap>(64)
+    private val colorCache = LruCache<String, Int>(128)
     private val labelCache = HashMap<String, String>()
 
     suspend fun launchable(context: Context): List<AppEntry> = withContext(Dispatchers.IO) {
@@ -46,30 +49,33 @@ object AppCatalog {
 
     fun cachedIcon(component: String): ImageBitmap? = iconCache.get(component)
 
+    /** Async icon for Compose lists (144px). */
     suspend fun icon(context: Context, component: String, sizePx: Int = 144): ImageBitmap? {
         iconCache.get(component)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val pm = context.packageManager
-            val cn = ComponentName.unflattenFromString(component) ?: return@withContext null
-            val drawable = runCatching { pm.getActivityIcon(cn) }
-                .recoverCatching { pm.getApplicationIcon(cn.packageName) }
-                .getOrNull() ?: return@withContext null
-            drawable.toBitmap(sizePx, sizePx).asImageBitmap().also { iconCache.put(component, it) }
+            iconSync(context, component, sizePx)?.asImageBitmap()?.also { iconCache.put(component, it) }
         }
     }
 
-    private val colorCache = LruCache<String, Int>(96)
+    /** Exact-size icon bitmap. The widget and the drawer both use this so the tile looks identical in both. */
+    fun iconSync(context: Context, component: String, px: Int): Bitmap? {
+        val key = "$component@$px"
+        bitmapCache.get(key)?.let { return it }
+        val pm = context.packageManager
+        val cn = ComponentName.unflattenFromString(component) ?: return null
+        val drawable = runCatching { pm.getActivityIcon(cn) }
+            .recoverCatching { pm.getApplicationIcon(cn.packageName) }
+            .getOrNull() ?: return null
+        return drawable.toBitmap(px, px).also { bitmapCache.put(key, it) }
+    }
 
-    /**
-     * Dominant vivid colour of an app icon (ARGB), used to tint the mesh box nodes.
-     * Downsamples to 12×12 and takes a saturation-weighted average of the 3 strongest hue buckets.
-     */
+    /** Dominant vivid colour of an app icon (ARGB); tints the mesh nodes. */
     suspend fun dominantColor(context: Context, component: String): Int? {
         colorCache.get(component)?.let { return it }
         val img = icon(context, component) ?: return null
         return withContext(Dispatchers.Default) {
-            val small = android.graphics.Bitmap.createScaledBitmap(
-                img.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false), 12, 12, true
+            val small = Bitmap.createScaledBitmap(
+                img.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false), 12, 12, true
             )
             val hsv = FloatArray(3)
             val weight = FloatArray(12)
@@ -78,7 +84,7 @@ object AppCatalog {
                 val c = small.getPixel(x, y)
                 if (android.graphics.Color.alpha(c) < 128) continue
                 android.graphics.Color.colorToHSV(c, hsv)
-                val w = hsv[1] * hsv[2] // vivid + bright pixels dominate
+                val w = hsv[1] * hsv[2]
                 if (w < 0.08f) continue
                 val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
                 weight[bucket] += w
@@ -88,7 +94,7 @@ object AppCatalog {
             }
             val best = weight.indices.maxByOrNull { weight[it] }
             val color = if (best == null || weight[best] <= 0f) {
-                0xFF8FA3B8.toInt() // neutral steel for monochrome icons
+                0xFF8FA3B8.toInt()
             } else {
                 val w = weight[best]
                 android.graphics.Color.rgb((sumR[best] / w).toInt(), (sumG[best] / w).toInt(), (sumB[best] / w).toInt())
@@ -98,18 +104,14 @@ object AppCatalog {
         }
     }
 
-    /** Builds a launch intent for a stored component, falling back to the package's default. */
+    /** Launch intent for a stored component, falling back to the package's default. */
     fun launchIntent(context: Context, component: String): Intent? {
         val cn = ComponentName.unflattenFromString(component)
         val direct = cn?.let {
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(it)
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(it)
         }
         val resolved = direct?.takeIf { context.packageManager.resolveActivity(it, 0) != null }
             ?: context.packageManager.getLaunchIntentForPackage(component.substringBefore('/'))
-        return resolved?.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        )
+        return resolved?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
     }
 }

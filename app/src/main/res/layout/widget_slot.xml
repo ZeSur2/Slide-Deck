@@ -1,21 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Geometry contract with DrawerActivity (keep in sync with Dims in DeckStore.kt):
+    icon area = 56dp wide x widget height, icon 50dp centred, label under it
+    handle    = 20dp wide x widget height (only in App + sub-apps mode), right of the icon area
+  The group is centred, so the drawer can rebuild the exact tile rectangle from the tapped view's bounds.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/slot_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- The overlay card sits exactly on top of this view. Its contentDescription
-         ("SD_SLOT:<appWidgetId>") is how the accessibility service finds the slot. -->
-    <TextView
-        android:id="@+id/slot_label"
-        android:layout_width="match_parent"
+    <LinearLayout
+        android:id="@+id/slot_group"
+        android:layout_width="wrap_content"
         android:layout_height="match_parent"
-        android:background="@drawable/widget_bg"
-        android:fontFamily="monospace"
-        android:gravity="center"
-        android:importantForAccessibility="yes"
-        android:maxLines="1"
-        android:text="SLOT"
-        android:textColor="#66FFFFFF"
-        android:textSize="10sp" />
+        android:layout_gravity="center_horizontal"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/slot_icon_area"
+            android:layout_width="56dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/slot_icon"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/slot_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="1"
+                android:shadowColor="#99000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:textColor="#F3F3F4"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/slot_handle"
+            android:layout_width="20dp"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="4dp"
+                android:layout_height="28dp"
+                android:layout_gravity="center"
+                android:src="@drawable/widget_handle" />
+        </FrameLayout>
+    </LinearLayout>
 </FrameLayout>
