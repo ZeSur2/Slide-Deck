@@ -16,6 +16,8 @@ import com.ali.slidedeck.data.DeckStore
 import com.ali.slidedeck.data.Dims
 import com.ali.slidedeck.data.Folder
 import com.ali.slidedeck.data.IconArt
+import com.ali.slidedeck.data.handleDown
+import com.ali.slidedeck.data.swipeDown
 import com.ali.slidedeck.drawer.DrawerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,8 +103,8 @@ class SlotWidgetProvider : AppWidgetProvider() {
                     val hasSubs = folder.apps.isNotEmpty()
                     views.setViewVisibility(R.id.slot_handle, if (hasSubs) View.VISIBLE else View.GONE)
                     if (hasSubs) {
-                        views.setViewVisibility(R.id.slot_handle_img, if (folder.vertical) View.GONE else View.VISIBLE)
-                        views.setViewVisibility(R.id.slot_handle_chev, if (folder.vertical) View.VISIBLE else View.GONE)
+                        views.setViewVisibility(R.id.slot_handle_img, if (folder.handleDown()) View.GONE else View.VISIBLE)
+                        views.setViewVisibility(R.id.slot_handle_chev, if (folder.handleDown()) View.VISIBLE else View.GONE)
                         wireOpen(context, views, id, folder, fromHandle = true)
                     }
                 } else {
@@ -121,12 +123,13 @@ class SlotWidgetProvider : AppWidgetProvider() {
          */
         private fun wireOpen(context: Context, views: RemoteViews, id: Int, folder: Folder, fromHandle: Boolean) {
             val swipe = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && folder.swipe
-            val pending = drawerIntent(context, id, folder, fromHandle, rotated = swipe && folder.vertical)
+            val down = folder.swipeDown()
+            val pending = drawerIntent(context, id, folder, fromHandle, rotated = swipe && down)
             if (swipe) {
                 val sw = when {
-                    fromHandle && folder.vertical -> R.id.slot_hsw_v
+                    fromHandle && down -> R.id.slot_hsw_v
                     fromHandle -> R.id.slot_hsw_h
-                    folder.vertical -> R.id.slot_sw_v
+                    down -> R.id.slot_sw_v
                     else -> R.id.slot_sw_h
                 }
                 views.setViewVisibility(sw, View.VISIBLE)

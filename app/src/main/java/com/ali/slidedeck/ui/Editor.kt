@@ -66,12 +66,18 @@ import com.ali.slidedeck.data.Dims
 import com.ali.slidedeck.data.Folder
 import com.ali.slidedeck.data.Genre
 import com.ali.slidedeck.data.IconArt
+import com.ali.slidedeck.data.OP_MAX
+import com.ali.slidedeck.data.OP_MIN
 import com.ali.slidedeck.data.SUB_MAX
 import com.ali.slidedeck.data.SUB_MIN
 import com.ali.slidedeck.data.SlotMode
 import com.ali.slidedeck.data.bgArgb
+import com.ali.slidedeck.data.gridLen
 import com.ali.slidedeck.data.maxSubApps
+import com.ali.slidedeck.data.opacity
+import com.ali.slidedeck.data.swipeDown
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -95,7 +101,8 @@ fun SlotEditor(
     var swipe by remember { mutableStateOf(initial.swipe) }
     var subSize by remember { mutableIntStateOf(initial.subSize) }
     var bg by remember { mutableIntStateOf(initial.bg) }
-    var bgSolid by remember { mutableStateOf(initial.bgSolid) }
+    var opacity by remember { mutableIntStateOf(if (initial.bgSolid) 100 else initial.bgOpacity.coerceIn(OP_MIN, OP_MAX)) }
+    var swipeDir by remember { mutableIntStateOf(initial.swipeDir) }
     var iconFile by remember { mutableStateOf(initial.iconFile) }
     var tint by remember { mutableIntStateOf(initial.tint) }
     var genre by remember { mutableStateOf<Genre?>(null) }
@@ -154,7 +161,9 @@ fun SlotEditor(
         swipe = swipe,
         subSize = subSize,
         bg = bg,
-        bgSolid = bgSolid,
+        bgSolid = false,
+        bgOpacity = opacity,
+        swipeDir = swipeDir,
         iconFile = iconFile,
         tint = tint,
     )
@@ -346,17 +355,32 @@ fun SlotEditor(
                     }
                     Spacer(Modifier.height(6.dp))
                     Txt(
-                        if (swipe) "Swipe the tile ${if (vertical) "down" else "right"}, or just tap it. Home-page swipes won't start on the tile."
+                        if (swipe) "Swipe the tile ${if (draft.swipeDown()) "down" else "right"}, or just tap it. Home-page swipes won't start on the tile."
                         else "Tap only. Home-page swipes pass straight through the tile.",
                         size = 12.sp, color = C.Sub,
                     )
+                    if (swipe) {
+                        Spacer(Modifier.height(18.dp))
+                        Txt("Swipe direction", size = 13.sp, color = C.Sub)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("Auto", selected = swipeDir == -1) { swipeDir = -1 }
+                            Pill("Right", selected = swipeDir == 0) { swipeDir = 0 }
+                            Pill("Down", selected = swipeDir == 1) { swipeDir = 1 }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Txt(
+                            "Auto follows the layout. If swiping sideways does nothing in your launcher (Smart Launcher pages sideways), try Down.",
+                            size = 12.sp, color = C.Sub,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Txt("App size", size = 13.sp, color = C.Sub, modifier = Modifier.weight(1f))
                     Txt("${subSize}dp", size = 13.sp, color = C.Text)
                 }
-                SizeSlider(subSize) { subSize = it }
+                StepSlider(subSize, SUB_MIN, SUB_MAX, 2) { subSize = it }
             }
 
             // ── Background ────────────────────────────────────────────────────────────
@@ -369,11 +393,12 @@ fun SlotEditor(
             CardBox {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Txt("Solid", size = 16.sp)
-                        Txt("Off keeps it frosted and see-through", size = 12.sp, color = C.Sub)
+                        Txt("Opacity", size = 16.sp)
+                        Txt("Lower it to see more of your wallpaper through the box", size = 12.sp, color = C.Sub)
                     }
-                    Toggle(bgSolid) { bgSolid = it }
+                    Txt("$opacity%", size = 13.sp, color = C.Text)
                 }
+                StepSlider(opacity, OP_MIN, OP_MAX, 5) { opacity = it }
             }
 
             CardBox {
@@ -457,14 +482,14 @@ private fun BgSwatch(index: Int, accent: Long, selected: Boolean, onClick: () ->
     }
 }
 
-/** 28..52dp in steps of 2. */
+/** A draggable value slider: min..max in whole steps. */
 @Composable
-private fun SizeSlider(value: Int, onChange: (Int) -> Unit) {
+private fun StepSlider(value: Int, min: Int, max: Int, step: Int, onChange: (Int) -> Unit) {
     val current by rememberUpdatedState(onChange)
-    val frac = (value - SUB_MIN).toFloat() / (SUB_MAX - SUB_MIN)
+    val frac = (value - min).toFloat() / (max - min)
     fun at(x: Float, w: Float, pad: Float): Int {
         val f = ((x - pad) / (w - 2 * pad)).coerceIn(0f, 1f)
-        return (SUB_MIN + (f * (SUB_MAX - SUB_MIN) / 2f).roundToInt() * 2).coerceIn(SUB_MIN, SUB_MAX)
+        return (min + (f * (max - min) / step).roundToInt() * step).coerceIn(min, max)
     }
     Canvas(
         Modifier
@@ -505,6 +530,7 @@ private fun LivePreview(f: Folder) {
         value = cols.ifEmpty { listOf(accent) }
     }
     val solid = bgArgb(f)
+    val op = f.opacity()
     val shape = RoundedCornerShape(28.dp)
     val icon = (f.subSize * 0.8f).dp
 
@@ -523,7 +549,9 @@ private fun LivePreview(f: Folder) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(solid ?: 0xFF0F1012), shape)
+            // a stand-in wallpaper, so the opacity setting is visible
+            .background(Brush.linearGradient(listOf(Color(0xFF1FA2A6), Color(0xFF7B4FD1), Color(0xFFE0734A))), shape)
+            .background(Color(solid ?: 0xFF0F1012).copy(alpha = op), shape)
             .border(1.dp, C.Stroke, shape)
             .drawBehind {
                 if (solid == null) {
@@ -532,7 +560,7 @@ private fun LivePreview(f: Folder) {
                         val c = cs[i % cs.size]
                         drawRect(
                             Brush.radialGradient(
-                                listOf(c.copy(alpha = 0.30f), c.copy(alpha = 0f)),
+                                listOf(c.copy(alpha = 0.30f * min(1f, op / 0.8f)), c.copy(alpha = 0f)),
                                 center = Offset(size.width * (0.12f + 0.26f * i), size.height * (if (i % 2 == 0) 0.25f else 0.85f)),
                                 radius = size.height * 1.15f,
                             )
@@ -549,23 +577,35 @@ private fun LivePreview(f: Folder) {
                 TileCol()
                 Txt("Pick apps to preview", color = C.Sub, modifier = Modifier.padding(start = 8.dp, top = 14.dp))
             }
-        } else if (!f.vertical) {
-            Row(verticalAlignment = Alignment.Top) {
-                TileCol()
-                Spacer(Modifier.width(8.dp))
+        } else {
+            // Same packed grid the drawer uses: the tile is cell 0, the box has no empty corner.
+            val len = gridLen(f.apps.size, 7)
+            val cells = listOf<String?>(null) + f.apps // null = the tile
+            val groups = cells.chunked(len)
+            if (!f.vertical) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    f.apps.chunked(Dims.COLS).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { AppIcon(it, icon) } }
+                    groups.forEachIndexed { q, row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                            row.forEachIndexed { m, c ->
+                                when {
+                                    c == null -> TileCol()
+                                    m == 0 -> Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { AppIcon(c, icon) }
+                                    else -> AppIcon(c, icon)
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        } else {
-            Column {
-                TileCol()
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    f.apps.chunked(Dims.COLS).forEach { col ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { col.forEach { AppIcon(it, icon) } }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    groups.forEachIndexed { q, col ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = if (q == 0) Modifier.width(56.dp) else Modifier,
+                        ) {
+                            col.forEach { c -> if (c == null) TileCol() else AppIcon(c, icon) }
+                        }
                     }
                 }
             }

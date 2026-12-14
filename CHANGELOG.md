@@ -3,6 +3,13 @@
 Each version has its own section. The section for the version in `version.properties`
 becomes the GitHub release notes automatically.
 
+## 1.2
+
+- **Box fits its content.** The main icon is now part of the grid, so there is no empty area under (or beside) it. The box hugs the icon and the apps, horizontal and vertical.
+- **Background opacity slider.** The Solid switch is replaced by an Opacity slider (10-100%). Lower it to see more of your wallpaper; the colour wash fades with it. The editor preview shows a stand-in wallpaper so you can see the effect.
+- **Swipe direction option.** Layout > Swipe direction: Auto, Right or Down. Smart Launcher pages sideways, so if swiping right does nothing there, try Down.
+- Updates install over 1.1 (same signing key).
+
 ## 1.1
 - Swipe to open, inside the widget itself: swipe the tile right (or down in vertical mode) and the drawer slides open. Tap still works. No overlay, no service, no extra apps. Needs Android 12+; "Tap only" in the editor keeps home-page swipes untouched.
 - Vertical option: the drawer can open downward (upward near the bottom) in columns of six instead of sideways in rows.

@@ -1,6 +1,7 @@
 package com.ali.slidedeck.data
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -58,11 +59,41 @@ data class Folder(
     val swipe: Boolean = true,       // swipe (or tap) the tile; false = tap only, home-page swipes pass through
     val subSize: Int = 40,           // sub-app icon size in dp
     val bg: Int = 0,                 // 0 = mesh from the app icons, otherwise an index into BGS
-    val bgSolid: Boolean = false,    // false = frosted glass, true = fully opaque
+    val bgSolid: Boolean = false,    // legacy: true = fully opaque (the editor now uses bgOpacity)
+    val bgOpacity: Int = 80,         // background opacity in percent (10..100)
+    val swipeDir: Int = -1,          // swipe direction: 0 right, 1 down, -1 follows the layout
     val iconFile: String? = null,    // custom main icon picked from the gallery (file in app storage)
     val tint: Int = 0,               // colour filter on the main icon: 0 none, 1 subtle, 2 bold
 ) {
     val isApp: Boolean get() = mode == SlotMode.APP && primary != null
+}
+
+const val OP_MIN = 10
+const val OP_MAX = 100
+
+fun Folder.swipeActive(): Boolean = swipe && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+fun Folder.swipeDown(): Boolean = if (swipeDir >= 0) swipeDir == 1 else vertical
+/** The pull indicator on the handle points down when the slot is opened by a downward swipe (or opens vertically). */
+fun Folder.handleDown(): Boolean = if (swipeActive()) swipeDown() else vertical
+fun Folder.opacity(): Float = if (bgSolid) 1f else bgOpacity.coerceIn(OP_MIN, OP_MAX) / 100f
+
+/**
+ * Cells along the opening direction, tile included. The tile is cell 0 of the grid and the apps fill the rest,
+ * so the box has no empty corner under (or beside) the main icon. Up to 6 apps stay in one line.
+ */
+fun gridLen(n: Int, cap: Int): Int {
+    val c = maxOf(cap, 2)
+    if (n + 1 <= minOf(7, c)) return n + 1
+    val total = n + 1
+    val hi = minOf(6, c)
+    val lo = maxOf(2, minOf(4, c))
+    var best = hi
+    var bestEmpty = Int.MAX_VALUE
+    for (l in hi downTo lo) {
+        val empty = l * ((total + l - 1) / l) - total
+        if (empty < bestEmpty) { bestEmpty = empty; best = l }
+    }
+    return best
 }
 
 class BgOption(val name: String, val color: Long)
