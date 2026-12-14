@@ -12,7 +12,7 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class AppEntry(val label: String, val component: String) {
+data class AppEntry(val label: String, val component: String, val genre: Genre = Genre.OTHER) {
     val packageName: String get() = component.substringBefore('/')
 }
 
@@ -31,7 +31,12 @@ object AppCatalog {
             .filter { it.activityInfo.packageName != context.packageName }
             .map { ri ->
                 val cn = ComponentName(ri.activityInfo.packageName, ri.activityInfo.name)
-                AppEntry(ri.loadLabel(pm).toString(), cn.flattenToShortString())
+                val label = ri.loadLabel(pm).toString()
+                AppEntry(
+                    label,
+                    cn.flattenToShortString(),
+                    Genres.classify(cn.packageName, label, ri.activityInfo.applicationInfo.category),
+                )
             }
             .distinctBy { it.component }
             .sortedBy { it.label.lowercase() }

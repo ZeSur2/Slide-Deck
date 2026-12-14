@@ -1,12 +1,90 @@
 package com.ali.slidedeck.data
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
+import android.graphics.Shader
+import android.net.Uri
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
 
 /** Draws the crisp folder icon. Used by the widget (RemoteViews) and the drawer, so both match pixel for pixel. */
 object IconArt {
+    private val customCache = LruCache<String, Bitmap>(16)
+
+    /**
+     * The main icon of a slot, exactly as the widget and the drawer show it:
+     * custom gallery image, else the primary app's icon (App mode), else the folder glyph,
+     * with the optional colour filter on top of the first two.
+     */
+    fun tile(context: Context, f: Folder, px: Int): Bitmap? {
+        val base = f.iconFile?.let { loadCustom(context, it, px) }
+            ?: if (f.isApp) AppCatalog.iconSync(context, f.primary!!, px) else null
+        if (base == null) return folder(f.accent.toInt(), f.apps.size, px)
+        return if (f.tint == 0) base else tinted(base, f.accent.toInt(), f.tint)
+    }
+
+    private fun tinted(src: Bitmap, accent: Int, level: Int): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.colorFilter = PorterDuffColorFilter(withAlpha(accent, if (level == 1) 0.28f else 0.55f), PorterDuff.Mode.SRC_ATOP)
+        Canvas(out).drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    private fun iconDir(context: Context) = File(context.filesDir, "icons").apply { mkdirs() }
+
+    /** Square, rounded-corner version of a saved gallery image at exactly [px]. */
+    fun loadCustom(context: Context, name: String, px: Int): Bitmap? {
+        val key = "$name@$px"
+        customCache.get(key)?.let { return it }
+        val file = File(iconDir(context), name)
+        if (!file.exists()) return null
+        val src = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+        val scaled = Bitmap.createScaledBitmap(src, px, px, true)
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val r = px * 0.22f
+        Canvas(out).drawRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), r, r, paint)
+        customCache.put(key, out)
+        return out
+    }
+
+    /** Copies a picked image into app storage as a centre-cropped 256px square. Returns the file name. */
+    suspend fun saveCustom(context: Context, uri: Uri, folderId: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 512) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val src = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return@runCatching null
+            val side = minOf(src.width, src.height)
+            val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+            val out = Bitmap.createScaledBitmap(square, 256, 256, true)
+            val name = "ic_${folderId}_${System.currentTimeMillis()}.png"
+            File(iconDir(context), name).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            name
+        }.getOrNull()
+    }
+
+    fun deleteCustom(context: Context, name: String?) {
+        if (name == null) return
+        runCatching { File(iconDir(context), name).delete() }
+    }
+
     fun folder(accent: Int, appCount: Int, px: Int): Bitmap {
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

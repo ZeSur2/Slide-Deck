@@ -142,7 +142,7 @@ private fun Home(tick: Int, cfg: DeckConfig, onNew: () -> Unit, onEdit: (Folder)
                 Txt("Add to your home screen", size = 18.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Txt(
-                    "Long-press the home screen, open Widgets, pick SlideDeck. Then hold a placed widget and tap Configure to choose or edit its slot.",
+                    "Long-press the home screen, open Widgets, pick SlideDeck. Then hold a placed widget and tap Configure to choose or edit its slot. Swipe the tile right (down in vertical mode) or tap it to open.",
                     size = 14.sp, color = C.Sub,
                 )
                 Spacer(Modifier.height(14.dp))
@@ -183,7 +183,7 @@ private fun Home(tick: Int, cfg: DeckConfig, onNew: () -> Unit, onEdit: (Folder)
                 Txt("SlideDeck $version", size = 16.sp, weight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
                 Txt(
-                    "Updates arrive as GitHub releases. Install a newer APK over this one and your slots stay.",
+                    "Updates arrive as GitHub releases (1.1, 1.2, ...). Install a newer APK over this one and your slots stay.",
                     size = 13.sp, color = C.Sub,
                 )
             }
@@ -195,10 +195,7 @@ private fun Home(tick: Int, cfg: DeckConfig, onNew: () -> Unit, onEdit: (Folder)
 fun SlotRow(f: Folder, used: Int, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val px = with(LocalDensity.current) { 46.dp.roundToPx() }
-    val bmp = remember(f) {
-        (if (f.isApp) AppCatalog.iconSync(ctx, f.primary!!, px)
-        else IconArt.folder(f.accent.toInt(), f.apps.size, px))?.asImageBitmap()
-    }
+    val bmp = remember(f) { IconArt.tile(ctx, f, px)?.asImageBitmap() }
     val total = f.apps.size + if (f.isApp) 1 else 0
     CardBox(Modifier.tap(onClick = onClick), pad = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {

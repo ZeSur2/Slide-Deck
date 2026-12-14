@@ -1,12 +1,19 @@
 package com.ali.slidedeck.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +38,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,8 +48,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -50,23 +60,19 @@ import androidx.compose.ui.unit.sp
 import com.ali.slidedeck.data.ACCENTS
 import com.ali.slidedeck.data.AppCatalog
 import com.ali.slidedeck.data.AppEntry
+import com.ali.slidedeck.data.BGS
+import com.ali.slidedeck.data.BG_ACCENT
 import com.ali.slidedeck.data.Dims
 import com.ali.slidedeck.data.Folder
+import com.ali.slidedeck.data.Genre
 import com.ali.slidedeck.data.IconArt
+import com.ali.slidedeck.data.SUB_MAX
+import com.ali.slidedeck.data.SUB_MIN
 import com.ali.slidedeck.data.SlotMode
+import com.ali.slidedeck.data.bgArgb
 import com.ali.slidedeck.data.maxSubApps
-
-/** Quick start: fills the name, colour and any installed apps that match. */
-private class Preset(val label: String, val name: String, val accent: Long, val keys: List<String>)
-
-private val PRESETS = listOf(
-    Preset("Movies", "MOVIES", ACCENTS[2], listOf("stremio", "nuvio", "netflix", "primevideo", "hotstar", "jiocinema", "vlc", "mxtech", "plex")),
-    Preset("Anime", "ANIME", ACCENTS[4], listOf("crunchyroll", "aniyomi", "animepahe", "anime", "hidive")),
-    Preset("Manga", "MANGA", ACCENTS[1], listOf("mihon", "tachiyomi", "komikku", "mangadex", "manga", "webtoon")),
-    Preset("Music", "MUSIC", ACCENTS[5], listOf("spotify", "musicolet", "bitchord", "auris", "youtube.music", "soundcloud", "namida")),
-    Preset("Social", "SOCIAL", ACCENTS[3], listOf("instagram", "whatsapp", "telegram", "reddit", "discord", "twitter", "threads")),
-    Preset("Tools", "TOOLS", ACCENTS[0], listOf("termux", "github", "calculator", "notepad")),
-)
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun SlotEditor(
@@ -77,15 +83,42 @@ fun SlotEditor(
     onDelete: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(initial.name) }
     var mode by remember { mutableStateOf(initial.mode) }
     var primary by remember { mutableStateOf(initial.primary) }
     var accent by remember { mutableStateOf(initial.accent) }
     var subs by remember { mutableStateOf(initial.apps) }
     var showLabel by remember { mutableStateOf(initial.showLabel) }
+    var vertical by remember { mutableStateOf(initial.vertical) }
+    var swipe by remember { mutableStateOf(initial.swipe) }
+    var subSize by remember { mutableIntStateOf(initial.subSize) }
+    var bg by remember { mutableIntStateOf(initial.bg) }
+    var bgSolid by remember { mutableStateOf(initial.bgSolid) }
+    var iconFile by remember { mutableStateOf(initial.iconFile) }
+    var tint by remember { mutableIntStateOf(initial.tint) }
+    var genre by remember { mutableStateOf<Genre?>(null) }
     var picker by remember { mutableIntStateOf(0) } // 0 none, 1 main app, 2 apps
     var confirmDelete by remember { mutableStateOf(false) }
     val maxSubs = maxSubApps(mode)
+
+    val genreCounts = remember(apps) { apps.groupingBy { it.genre }.eachCount() }
+    val genres = remember(genreCounts) { Genre.values().filter { it != Genre.OTHER && (genreCounts[it] ?: 0) > 0 } }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = IconArt.saveCustom(ctx, uri, initial.id)
+                if (saved != null) {
+                    // A newly picked file replaces an unsaved one picked earlier in this session.
+                    if (iconFile != null && iconFile != initial.iconFile) IconArt.deleteCustom(ctx, iconFile)
+                    iconFile = saved
+                    if (tint == 0) tint = 1
+                }
+            }
+        }
+    }
 
     BackHandler(enabled = picker != 0) { picker = 0 }
 
@@ -109,6 +142,22 @@ fun SlotEditor(
     }
 
     val valid = name.isNotBlank() && subs.isNotEmpty() && (mode == SlotMode.FOLDER || primary != null)
+    val draft = Folder(
+        id = initial.id,
+        name = name.trim(),
+        mode = mode,
+        primary = primary.takeIf { mode == SlotMode.APP },
+        accent = accent,
+        apps = subs.take(maxSubs),
+        showLabel = showLabel,
+        vertical = vertical,
+        swipe = swipe,
+        subSize = subSize,
+        bg = bg,
+        bgSolid = bgSolid,
+        iconFile = iconFile,
+        tint = tint,
+    )
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -121,12 +170,21 @@ fun SlotEditor(
             Header(
                 title = if (isNew) "New slot" else "Edit slot",
                 subtitle = "Up to 20 apps, six per row",
-                onBack = onBack,
+                onBack = {
+                    if (iconFile != initial.iconFile) IconArt.deleteCustom(ctx, iconFile)
+                    onBack()
+                },
                 trailing = {
                     if (onDelete != null) {
                         RoundButton(
                             Glyph.Trash,
-                            onClick = { if (confirmDelete) onDelete() else confirmDelete = true },
+                            onClick = {
+                                if (confirmDelete) {
+                                    IconArt.deleteCustom(ctx, initial.iconFile)
+                                    if (iconFile != initial.iconFile) IconArt.deleteCustom(ctx, iconFile)
+                                    onDelete()
+                                } else confirmDelete = true
+                            },
                             tint = if (confirmDelete) C.Danger else C.Text,
                         )
                     }
@@ -134,21 +192,21 @@ fun SlotEditor(
             )
             if (confirmDelete) Txt("Tap the bin again to delete this slot", color = C.Danger, size = 13.sp)
 
-            LivePreview(mode, primary, Color(accent), subs, name, showLabel)
+            LivePreview(draft)
 
-            if (isNew) {
-                SectionLabel("Quick start")
+            // ── Quick start: your own apps, scanned and sorted by genre ──────────────
+            if (genres.isNotEmpty() && (isNew || subs.isEmpty())) {
+                SectionLabel("Quick start from your apps")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(PRESETS) { p ->
-                        Pill(p.label, selected = name == p.name) {
-                            name = p.name
-                            accent = p.accent
-                            val hits = apps.filter { a ->
-                                p.keys.any { k ->
-                                    a.packageName.contains(k, ignoreCase = true) || a.label.contains(k, ignoreCase = true)
-                                }
-                            }.map { it.component }.filter { it != primary }
-                            if (hits.isNotEmpty()) subs = hits.take(maxSubs)
+                    items(genres) { g ->
+                        Pill("${g.label}  ${genreCounts[g] ?: 0}", selected = genre == g) {
+                            genre = g
+                            name = g.short
+                            accent = g.accent
+                            // Always replaces the apps, so every genre shows its own apps.
+                            subs = apps.filter { it.genre == g && it.component != primary }
+                                .map { it.component }
+                                .take(maxSubs)
                         }
                     }
                 }
@@ -216,8 +274,47 @@ fun SlotEditor(
                 Row { Pill(if (subs.isEmpty()) "Choose apps" else "Edit apps") { picker = 2 } }
             }
 
+            // ── Main icon ─────────────────────────────────────────────────────────────
+            SectionLabel("Icon")
+            CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val px = with(LocalDensity.current) { 56.dp.roundToPx() }
+                    val bmp = remember(iconFile, tint, accent, mode, primary, subs.size) {
+                        IconArt.tile(ctx, draft, px)?.asImageBitmap()
+                    }
+                    if (bmp != null) Image(bmp, null, Modifier.size(56.dp)) else Spacer(Modifier.size(56.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Txt(
+                            when {
+                                iconFile != null -> "Your image"
+                                mode == SlotMode.APP -> "App icon"
+                                else -> "Folder icon"
+                            },
+                            size = 17.sp, weight = FontWeight.Medium,
+                        )
+                        Txt("Use any picture from your gallery", size = 12.sp, color = C.Sub)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill(if (iconFile == null) "Choose image" else "Change") { imagePicker.launch("image/*") }
+                    if (iconFile != null) Pill("Remove") { iconFile = null }
+                }
+                if (iconFile != null || (mode == SlotMode.APP && primary != null)) {
+                    Spacer(Modifier.height(16.dp))
+                    Txt("Colour filter", size = 13.sp, color = C.Sub)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("None", "Subtle", "Bold").forEachIndexed { i, label ->
+                            Pill(label, selected = tint == i) { tint = i }
+                        }
+                    }
+                }
+            }
+
             SectionLabel("Colour")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
                 items(ACCENTS) { c ->
                     Box(
                         Modifier
@@ -227,6 +324,55 @@ fun SlotEditor(
                             .border(if (c == accent) 3.dp else 0.dp, if (c == accent) Color.White else Color.Transparent, CircleShape)
                             .tap { accent = c }
                     )
+                }
+            }
+
+            // ── Layout ────────────────────────────────────────────────────────────────
+            SectionLabel("Layout")
+            CardBox {
+                Txt("Opens", size = 13.sp, color = C.Sub)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Horizontal", selected = !vertical) { vertical = false }
+                    Pill("Vertical", selected = vertical) { vertical = true }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Spacer(Modifier.height(18.dp))
+                    Txt("Open by", size = 13.sp, color = C.Sub)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Swipe or tap", selected = swipe) { swipe = true }
+                        Pill("Tap only", selected = !swipe) { swipe = false }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Txt(
+                        if (swipe) "Swipe the tile ${if (vertical) "down" else "right"}, or just tap it. Home-page swipes won't start on the tile."
+                        else "Tap only. Home-page swipes pass straight through the tile.",
+                        size = 12.sp, color = C.Sub,
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt("App size", size = 13.sp, color = C.Sub, modifier = Modifier.weight(1f))
+                    Txt("${subSize}dp", size = 13.sp, color = C.Text)
+                }
+                SizeSlider(subSize) { subSize = it }
+            }
+
+            // ── Background ────────────────────────────────────────────────────────────
+            SectionLabel("Background")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                items(BGS.indices.toList()) { i ->
+                    BgSwatch(i, accent, selected = bg == i) { bg = i }
+                }
+            }
+            CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt("Solid", size = 16.sp)
+                        Txt("Off keeps it frosted and see-through", size = 12.sp, color = C.Sub)
+                    }
+                    Toggle(bgSolid) { bgSolid = it }
                 }
             }
 
@@ -254,16 +400,8 @@ fun SlotEditor(
                 .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
         ) {
             FilledButton("Save", Modifier.fillMaxWidth(), enabled = valid) {
-                onSave(
-                    initial.copy(
-                        name = name.trim(),
-                        mode = mode,
-                        primary = primary.takeIf { mode == SlotMode.APP },
-                        accent = accent,
-                        apps = subs.take(maxSubs),
-                        showLabel = showLabel,
-                    )
-                )
+                if (initial.iconFile != null && initial.iconFile != iconFile) IconArt.deleteCustom(ctx, initial.iconFile)
+                onSave(draft)
             }
         }
     }
@@ -294,65 +432,140 @@ private fun ModeCard(
     }
 }
 
-/** Shows the tile and the six-per-row layout with the mesh behind it, updating as you edit. */
+/** One background choice: the mesh, or a solid colour. */
 @Composable
-private fun LivePreview(
-    mode: SlotMode,
-    primary: String?,
-    accent: Color,
-    subs: List<String>,
-    name: String,
-    showLabel: Boolean,
-) {
+private fun BgSwatch(index: Int, accent: Long, selected: Boolean, onClick: () -> Unit) {
+    val fill: Brush = if (index == 0) {
+        Brush.linearGradient(listOf(Color(0xFFE8837A), Color(0xFFA48FD9), Color(0xFF6BC5D9)))
+    } else {
+        val c = bgArgb(Folder(bg = index, accent = accent)) ?: BGS[index].color
+        Brush.linearGradient(listOf(Color(c), Color(c)))
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(58.dp).tap(onClick = onClick)) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(fill, CircleShape)
+                .border(if (selected) 3.dp else 1.dp, if (selected) Color.White else Color(0x33FFFFFF), CircleShape)
+        )
+        Spacer(Modifier.height(6.dp))
+        Txt(
+            if (index == BG_ACCENT) "Colour" else BGS[index].name,
+            size = 11.sp, color = if (selected) C.Text else C.Sub, maxLines = 1, align = TextAlign.Center,
+        )
+    }
+}
+
+/** 28..52dp in steps of 2. */
+@Composable
+private fun SizeSlider(value: Int, onChange: (Int) -> Unit) {
+    val current by rememberUpdatedState(onChange)
+    val frac = (value - SUB_MIN).toFloat() / (SUB_MAX - SUB_MIN)
+    fun at(x: Float, w: Float, pad: Float): Int {
+        val f = ((x - pad) / (w - 2 * pad)).coerceIn(0f, 1f)
+        return (SUB_MIN + (f * (SUB_MAX - SUB_MIN) / 2f).roundToInt() * 2).coerceIn(SUB_MIN, SUB_MAX)
+    }
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { o -> current(at(o.x, size.width.toFloat(), 16.dp.toPx())) }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    current(at(change.position.x, size.width.toFloat(), 16.dp.toPx()))
+                }
+            }
+    ) {
+        val pad = 16.dp.toPx()
+        val cy = size.height / 2f
+        val x = pad + (size.width - 2 * pad) * frac
+        drawLine(C.PillOn, Offset(pad, cy), Offset(size.width - pad, cy), 5.dp.toPx(), StrokeCap.Round)
+        drawLine(C.Light, Offset(pad, cy), Offset(x, cy), 5.dp.toPx(), StrokeCap.Round)
+        drawCircle(Color.White, 11.dp.toPx(), Offset(x, cy))
+    }
+}
+
+/** Shows the tile and the six-per-row (or per-column) layout on its background, updating as you edit. */
+@Composable
+private fun LivePreview(f: Folder) {
     val ctx = LocalContext.current
     val d = LocalDensity.current
     val px = with(d) { Dims.ICON.dp.roundToPx() }
-    val tile = remember(mode, primary, accent, subs.size) {
-        (if (mode == SlotMode.APP && primary != null) AppCatalog.iconSync(ctx, primary, px)
-        else IconArt.folder(accent.toArgb(), subs.size, px))?.asImageBitmap()
+    val accent = Color(f.accent)
+    val tile = remember(f.iconFile, f.tint, f.accent, f.mode, f.primary, f.apps.size) {
+        IconArt.tile(ctx, f, px)?.asImageBitmap()
     }
-    val colors by produceState(listOf(accent), primary, subs, accent) {
-        val comps = listOfNotNull(primary) + subs
+    val colors by produceState(listOf(accent), f.primary, f.apps, f.accent) {
+        val comps = listOfNotNull(f.primary) + f.apps
         val cols = comps.mapNotNull { AppCatalog.dominantColor(ctx, it) }.map { Color(it) }
         value = cols.ifEmpty { listOf(accent) }
     }
+    val solid = bgArgb(f)
     val shape = RoundedCornerShape(28.dp)
+    val icon = (f.subSize * 0.8f).dp
+
+    @Composable
+    fun TileCol() {
+        Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (tile != null) Image(tile, null, Modifier.size(Dims.ICON.dp)) else Spacer(Modifier.size(Dims.ICON.dp))
+            if (f.showLabel) {
+                Spacer(Modifier.height(2.dp))
+                Txt(f.name.ifBlank { "NAME" }, size = 10.sp, weight = FontWeight.Medium, maxLines = 1, align = TextAlign.Center)
+            }
+        }
+    }
+
     Box(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF0F1012), shape)
+            .background(Color(solid ?: 0xFF0F1012), shape)
             .border(1.dp, C.Stroke, shape)
             .drawBehind {
-                val cs = colors
-                for (i in 0 until 4) {
-                    val c = cs[i % cs.size]
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(c.copy(alpha = 0.30f), c.copy(alpha = 0f)),
-                            center = Offset(size.width * (0.12f + 0.26f * i), size.height * (if (i % 2 == 0) 0.25f else 0.85f)),
-                            radius = size.height * 1.15f,
+                if (solid == null) {
+                    val cs = colors
+                    for (i in 0 until 4) {
+                        val c = cs[i % cs.size]
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(c.copy(alpha = 0.30f), c.copy(alpha = 0f)),
+                                center = Offset(size.width * (0.12f + 0.26f * i), size.height * (if (i % 2 == 0) 0.25f else 0.85f)),
+                                radius = size.height * 1.15f,
+                            )
                         )
-                    )
+                    }
+                } else {
+                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent), endY = size.height))
                 }
             }
             .padding(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (tile != null) Image(tile, null, Modifier.size(Dims.ICON.dp)) else Spacer(Modifier.size(Dims.ICON.dp))
-                if (showLabel) {
-                    Spacer(Modifier.height(2.dp))
-                    Txt(name.ifBlank { "NAME" }, size = 10.sp, weight = FontWeight.Medium, maxLines = 1, align = TextAlign.Center)
+        if (f.apps.isEmpty()) {
+            Row(verticalAlignment = Alignment.Top) {
+                TileCol()
+                Txt("Pick apps to preview", color = C.Sub, modifier = Modifier.padding(start = 8.dp, top = 14.dp))
+            }
+        } else if (!f.vertical) {
+            Row(verticalAlignment = Alignment.Top) {
+                TileCol()
+                Spacer(Modifier.width(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    f.apps.chunked(Dims.COLS).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { AppIcon(it, icon) } }
+                    }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (subs.isEmpty()) {
-                    Txt("Pick apps to preview", color = C.Sub, modifier = Modifier.padding(top = 14.dp))
-                } else {
-                    subs.chunked(Dims.COLS).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { AppIcon(it, 36.dp) } }
+        } else {
+            Column {
+                TileCol()
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    f.apps.chunked(Dims.COLS).forEach { col ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { col.forEach { AppIcon(it, icon) } }
                     }
                 }
             }
@@ -360,7 +573,7 @@ private fun LivePreview(
     }
 }
 
-/** Grid picker: tap to select, numbers show the order they will appear in. */
+/** Grid picker: tap to select, numbers show the order they will appear in. Genre chips filter your scanned apps. */
 @Composable
 fun AppPicker(
     title: String,
@@ -373,9 +586,14 @@ fun AppPicker(
 ) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(initial) }
+    var genre by remember { mutableStateOf<Genre?>(null) }
     val pool = remember(apps, exclude) { apps.filter { it.component !in exclude } }
-    val shown = remember(pool, query) {
-        if (query.isBlank()) pool else pool.filter { it.label.contains(query, ignoreCase = true) }
+    val counts = remember(pool) { pool.groupingBy { it.genre }.eachCount() }
+    val genres = remember(counts) { Genre.values().filter { (counts[it] ?: 0) > 0 } }
+    val shown = remember(pool, query, genre) {
+        pool.filter { a ->
+            (genre == null || a.genre == genre) && (query.isBlank() || a.label.contains(query, ignoreCase = true))
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -405,6 +623,26 @@ fun AppPicker(
         }
 
         PillField(query, { query = it }, "Search apps")
+        Spacer(Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Pill("All  ${pool.size}", selected = genre == null) { genre = null } }
+            items(genres) { g -> Pill("${g.label}  ${counts[g] ?: 0}", selected = genre == g) { genre = g } }
+        }
+
+        if (max > 1 && (genre != null || selected.isNotEmpty())) {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (genre != null) {
+                    val fresh = shown.map { it.component }.filter { it !in selected }
+                    if (fresh.isNotEmpty() && selected.size < max) {
+                        Pill("Add all ${minOf(fresh.size, max - selected.size)}") {
+                            selected = (selected + fresh).take(max)
+                        }
+                    }
+                }
+                if (selected.isNotEmpty()) Pill("Clear") { selected = emptyList() }
+            }
+        }
         Spacer(Modifier.height(10.dp))
 
         LazyVerticalGrid(

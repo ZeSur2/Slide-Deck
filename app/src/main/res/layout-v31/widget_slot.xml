@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Geometry contract with DrawerActivity (keep in sync with Dims in DeckStore.kt):
+    icon area = 56dp wide x 72dp tall, icon 50dp centred, label under it
+    handle    = 20dp wide x 72dp tall (only in App + sub-apps mode), right of the icon area
+  The group is centred, so the drawer can rebuild the exact tile rectangle from the touched view's bounds.
+  Android 12+ layout: same as layout/widget_slot.xml plus invisible Switch views on top of the tile / handle.
+  A Switch can be dragged inside a widget and it stops the launcher from scrolling the home page while it is
+  dragged, which is what makes "swipe the tile to open" possible without any overlay or service.
+    layoutDirection=rtl + checked=true  -> the thumb rests at the LEFT edge and fills the whole tile
+    drag right (or flick)               -> state flips -> the OnCheckedChange response opens the drawer
+  The *_v switches are the same thing rotated 90 degrees (drag down). Thumb/track sizes live in drawable/sw_*.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/slot_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/slot_group"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="center_horizontal"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/slot_icon_area"
+            android:layout_width="56dp"
+            android:layout_height="72dp"
+            android:layout_gravity="center_vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/slot_icon"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/slot_label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:shadowColor="#99000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:textColor="#F3F3F4"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/slot_sw_h"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@null"
+                android:checked="true"
+                android:layoutDirection="rtl"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:rotation="0"
+                android:showText="false"
+                android:splitTrack="false"
+                android:switchMinWidth="0dp"
+                android:thumb="@drawable/sw_h_thumb"
+                android:track="@drawable/sw_h_track"
+                android:visibility="gone" />
+
+            <Switch
+                android:id="@+id/slot_sw_v"
+                android:layout_width="72dp"
+                android:layout_height="56dp"
+                android:layout_gravity="center"
+                android:background="@null"
+                android:checked="true"
+                android:layoutDirection="rtl"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:rotation="90"
+                android:showText="false"
+                android:splitTrack="false"
+                android:switchMinWidth="0dp"
+                android:thumb="@drawable/sw_v_thumb"
+                android:track="@drawable/sw_v_track"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/slot_handle"
+            android:layout_width="20dp"
+            android:layout_height="72dp"
+            android:layout_gravity="center_vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/slot_handle_img"
+                android:layout_width="4dp"
+                android:layout_height="28dp"
+                android:layout_gravity="center"
+                android:src="@drawable/widget_handle" />
+
+            <ImageView
+                android:id="@+id/slot_handle_chev"
+                android:layout_width="14dp"
+                android:layout_height="10dp"
+                android:layout_gravity="center"
+                android:src="@drawable/widget_handle_v"
+                android:visibility="gone" />
+
+            <Switch
+                android:id="@+id/slot_hsw_h"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@null"
+                android:checked="true"
+                android:layoutDirection="rtl"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:rotation="0"
+                android:showText="false"
+                android:splitTrack="false"
+                android:switchMinWidth="0dp"
+                android:thumb="@drawable/sw_h_thumb"
+                android:track="@drawable/sw_h_track"
+                android:visibility="gone" />
+
+            <Switch
+                android:id="@+id/slot_hsw_v"
+                android:layout_width="72dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:background="@null"
+                android:checked="true"
+                android:layoutDirection="rtl"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:rotation="90"
+                android:showText="false"
+                android:splitTrack="false"
+                android:switchMinWidth="0dp"
+                android:thumb="@drawable/sw_hv_thumb"
+                android:track="@drawable/sw_hv_track"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

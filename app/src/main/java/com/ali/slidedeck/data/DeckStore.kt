@@ -21,7 +21,8 @@ import java.util.UUID
 object Dims {
     const val ICON = 50f      // main icon (spec: normal launcher size, 48–52dp)
     const val SUB_ICON = 48f  // sub-app icons
-    const val TILE = 56f      // icon area of the widget
+    const val TILE = 56f      // icon area of the widget (width)
+    const val TILE_H = 72f    // icon area of the widget (height, fixed so the drawer can anchor exactly)
     const val HANDLE = 20f    // pull handle (App + sub-apps mode)
     const val CELL = 56f      // one sub-app cell, width
     const val ROW = 60f       // height of rows after the first
@@ -32,6 +33,13 @@ object Dims {
 const val MAX_TOTAL = 20
 
 fun maxSubApps(mode: SlotMode): Int = if (mode == SlotMode.APP) MAX_TOTAL - 1 else MAX_TOTAL
+
+/** Sub-app cell = icon + breathing room. At the default 40dp icon this is the old 56 x 60dp cell. */
+fun cellDp(subSize: Int): Float = subSize + 16f
+fun rowDp(subSize: Int): Float = subSize + 20f
+
+const val SUB_MIN = 28
+const val SUB_MAX = 52
 
 /** FOLDER: a folder icon that opens into apps. APP: a primary app (tap = launch) with a handle that opens sub-apps. */
 @Serializable
@@ -46,8 +54,44 @@ data class Folder(
     val accent: Long = 0xFF8FA3B8,
     val apps: List<String> = emptyList(),
     val showLabel: Boolean = true,
+    val vertical: Boolean = false,   // drawer opens downward/upward in columns instead of sideways in rows
+    val swipe: Boolean = true,       // swipe (or tap) the tile; false = tap only, home-page swipes pass through
+    val subSize: Int = 40,           // sub-app icon size in dp
+    val bg: Int = 0,                 // 0 = mesh from the app icons, otherwise an index into BGS
+    val bgSolid: Boolean = false,    // false = frosted glass, true = fully opaque
+    val iconFile: String? = null,    // custom main icon picked from the gallery (file in app storage)
+    val tint: Int = 0,               // colour filter on the main icon: 0 none, 1 subtle, 2 bold
 ) {
     val isApp: Boolean get() = mode == SlotMode.APP && primary != null
+}
+
+class BgOption(val name: String, val color: Long)
+
+/** Index 0 is the animated mesh; the last entry follows the slot colour. */
+val BGS: List<BgOption> = listOf(
+    BgOption("Mesh", 0xFF121417),
+    BgOption("Black", 0xFF050506),
+    BgOption("Graphite", 0xFF17181B),
+    BgOption("Grey", 0xFF2C2D31),
+    BgOption("Slate", 0xFF1E2630),
+    BgOption("Midnight", 0xFF0E1424),
+    BgOption("Wine", 0xFF24121A),
+    BgOption("Forest", 0xFF10201A),
+    BgOption("Colour", 0xFF121417),
+)
+const val BG_ACCENT = 8
+
+/** Solid background colour of a slot, or null when it uses the animated mesh. */
+fun bgArgb(f: Folder): Long? {
+    if (f.bg <= 0 || f.bg >= BGS.size) return null
+    if (f.bg == BG_ACCENT) {
+        val a = f.accent
+        val r = ((a shr 16) and 0xFF) * 0.28f
+        val g = ((a shr 8) and 0xFF) * 0.28f
+        val b = (a and 0xFF) * 0.28f
+        return 0xFF000000L or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+    }
+    return BGS[f.bg].color
 }
 
 @Serializable
