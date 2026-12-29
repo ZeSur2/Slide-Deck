@@ -1,0 +1,17 @@
+name: Deck push
+on:
+  workflow_run:
+    workflows: ["Build and release"]
+    types: [in_progress, completed]
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q google-auth requests && python .github/push.py
+        env:
+          FCM_KEY: ${{ secrets.FCM_KEY }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+          STATUS: ${{ github.event.action == 'completed' && github.event.workflow_run.conclusion || 'started' }}
